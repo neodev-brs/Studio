@@ -449,6 +449,28 @@
   padding-top: 54px;
 }
 
+
+/* Bandeau de page (bas de page) : n° de procédure à gauche, « Page n / N » à droite */
+.sheet-runhead{
+  position:absolute;
+  bottom:16px;
+  left:48px;
+  right:48px;
+  display:flex;
+  justify-content:space-between;
+  align-items:baseline;
+  gap:1rem;
+  padding-top:4px;
+  border-top:1px solid #e3e3e3;
+  font-size:.78rem;
+  line-height:1.2;
+  color:#555;
+  pointer-events:none;
+  user-select:none;
+  z-index:2;
+}
+.sheet-runhead span:last-child{ white-space:nowrap; }
+
 .sheet-mi-logo{
   position: absolute;
   top: 18px;
@@ -491,6 +513,8 @@
 }
 
 @media print{
+  .sheet-runhead{ bottom:6mm !important; left:15mm !important; right:15mm !important; }
+
   header.fr-header,
   .studio-panel,
   #photosPreviewSection,
@@ -529,6 +553,15 @@
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
+}
+
+.studio-color-dot{
+  display:inline-block;
+  width:.625rem;
+  height:.625rem;
+  border-radius:50%;
+  margin:0 .375rem;
+  background:#e1000f;
 }
 
 .studio-editor-canvas-wrap{
@@ -678,6 +711,14 @@ body.studio-video-mode .studio-video-import-left{
   width: min(100%, 460px);
   margin-left: 0;
   margin-right: auto;
+}
+
+.studio-video-change{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:1rem;
+  flex-wrap:wrap;
 }
 
 #videoDropzone{
@@ -894,6 +935,12 @@ body.studio-video-mode .studio-video-player > video{
 
             <!-- WORKSPACE VIDEO -->
             <section id="videoWorkspace" hidden>
+              <div class="studio-video-change fr-mb-2w">
+                <p class="fr-text--sm fr-mb-0" id="videoCurrentName"></p>
+                <button type="button" class="fr-btn fr-btn--secondary fr-btn--sm fr-icon-refresh-line fr-btn--icon-left" id="changeVideoBtn">
+                  Importer une autre vidéo
+                </button>
+              </div>
               <div class="studio-video-player fr-mb-3w">
                 <video id="videoPreview" controls></video>
               </div>
@@ -1273,12 +1320,14 @@ body.studio-video-mode .studio-video-player > video{
                 <div class="fr-mt-2w" style="display:flex; gap:.5rem; flex-wrap:wrap;">
                   <button type="button" class="fr-btn fr-btn--secondary fr-btn--sm" id="toolAdjust">Réglages</button>
                   <button type="button" class="fr-btn fr-btn--secondary fr-btn--sm" id="toolCrop">Recadrage</button>
-                  <button type="button" class="fr-btn fr-btn--secondary fr-btn--sm" id="toolCircle">Cercle rouge</button>
-                  <button type="button" class="fr-btn fr-btn--secondary fr-btn--sm" id="toolArrow">Flèche rouge</button>
+                  <button type="button" class="fr-btn fr-btn--secondary fr-btn--sm" id="toolCircle">Cercle</button>
+                  <button type="button" class="fr-btn fr-btn--secondary fr-btn--sm" id="toolArrow">Flèche</button>
+                  <button type="button" class="fr-btn fr-btn--tertiary fr-btn--sm" id="toolColor" aria-pressed="false" title="Changer la couleur des cercles et des flèches">
+                    Couleur : <span class="studio-color-dot" id="toolColorDot" aria-hidden="true"></span><span id="toolColorLabel">rouge</span>
+                  </button>
                   <button type="button" class="fr-btn fr-btn--tertiary fr-btn--sm" id="toolReset">Réinitialiser</button>
                 </div>
 
-                <p class="fr-text--xs fr-mt-1w fr-mb-0" id="editorHint"></p>
               </div>
 
               <div class="fr-col-12 fr-col-md-4">
@@ -1419,7 +1468,6 @@ body.studio-video-mode .studio-video-player > video{
     const editor = {
       dialog: document.getElementById('photo-editor'),
       canvas: document.getElementById('editorCanvas'),
-      hint: document.getElementById('editorHint'),
 
       toolAdjust: document.getElementById('toolAdjust'),
       toolCrop: document.getElementById('toolCrop'),
@@ -1472,7 +1520,32 @@ body.studio-video-mode .studio-video-player > video{
       editor.photoId = null;
     });
 
-    function editorSetHint(txt){ if (editor.hint) editor.hint.textContent = txt || ''; }
+    // Couleur choisie pour les cercles et les flèches (rouge par défaut, vert si le rouge ne ressort pas)
+    const ANNOT_COLORS = [
+      { value: '#e1000f', label: 'rouge' }, // rouge Marianne (DSFR)
+      { value: '#00a95f', label: 'vert' }   // vert émeraude (DSFR) : quand le rouge se confond avec le cliché
+    ];
+    let annotColorIndex = 0;
+
+    function editorColor(){
+      return ANNOT_COLORS[annotColorIndex].value;
+    }
+
+    function syncAnnotColorButton(){
+      const c = ANNOT_COLORS[annotColorIndex];
+      const dot = document.getElementById('toolColorDot');
+      const label = document.getElementById('toolColorLabel');
+      const btn = document.getElementById('toolColor');
+      if (dot) dot.style.background = c.value;
+      if (label) label.textContent = c.label;
+      if (btn) btn.setAttribute('aria-pressed', annotColorIndex === 1 ? 'true' : 'false');
+    }
+
+    document.getElementById('toolColor')?.addEventListener('click', () => {
+      annotColorIndex = (annotColorIndex + 1) % ANNOT_COLORS.length;
+      syncAnnotColorButton();
+    });
+
 
     function editorGetAdjustments(){
       const b = Number(editor.adjBrightness?.value || 0);
@@ -1516,6 +1589,7 @@ body.studio-video-mode .studio-video-player > video{
       ctx.lineJoin = 'round';
 
       for (const sh of editor.shapes){
+        ctx.strokeStyle = ctx.fillStyle = sh.color || '#e1000f';
         if (sh.type === 'circle'){
           ctx.beginPath();
           ctx.ellipse(sh.cx, sh.cy, Math.abs(sh.rx), Math.abs(sh.ry), 0, 0, Math.PI*2);
@@ -1566,7 +1640,6 @@ body.studio-video-mode .studio-video-player > video{
       editor.img.onload = () => {
         editor.baseW = editor.img.naturalWidth || editor.img.width;
         editor.baseH = editor.img.naturalHeight || editor.img.height;
-        editorSetHint('Réglages : bouge les curseurs. Recadrage : clique-glisse pour un rectangle.');
         syncAllEditorOutputs();
         editorRedraw();
       };
@@ -1623,6 +1696,7 @@ body.studio-video-mode .studio-video-player > video{
         outCtx.lineJoin = 'round';
 
         for (const sh of editor.shapes){
+          outCtx.strokeStyle = outCtx.fillStyle = sh.color || '#e1000f';
           if (sh.type === 'circle'){
             const cx = sh.cx - crop.x;
             const cy = sh.cy - crop.y;
@@ -1678,16 +1752,11 @@ body.studio-video-mode .studio-video-player > video{
       editor.cropRect = null;
       editor.shapes = [];
       editor.tool = 'adjust';
-      editorSetHint('Réglages : bouge les curseurs. Recadrage : clique-glisse pour un rectangle.');
       editorRedraw();
     }
 
     function editorSetTool(t){
       editor.tool = t;
-      if (t === 'adjust') editorSetHint('Réglages : bouge les curseurs.');
-      if (t === 'crop') editorSetHint('Recadrage : clique-glisse pour définir le rectangle (puis “Appliquer”).');
-      if (t === 'circle') editorSetHint('Cercle : clique-glisse pour tracer un cercle/ellipse rouge.');
-      if (t === 'arrow') editorSetHint('Flèche : clique-glisse pour tracer une flèche rouge.');
     }
 
     function editorCanvasPoint(evt){
@@ -1735,7 +1804,7 @@ body.studio-video-mode .studio-video-player > video{
       const ctx = editor.ctx;
       if (editor.cropRect?._tempCircle){
         ctx.save();
-        ctx.strokeStyle = '#e1000f';
+        ctx.strokeStyle = editorColor();
         ctx.lineWidth = 6;
         const cx = x + w/2, cy = y + h/2, rx = w/2, ry = h/2;
         ctx.beginPath();
@@ -1745,8 +1814,8 @@ body.studio-video-mode .studio-video-player > video{
       }
       if (editor.cropRect?._tempArrow){
         ctx.save();
-        ctx.strokeStyle = '#e1000f';
-        ctx.fillStyle = '#e1000f';
+        ctx.strokeStyle = editorColor();
+        ctx.fillStyle = editorColor();
         ctx.lineWidth = 6;
         ctx.lineCap='round';
         const a = editor.cropRect;
@@ -1770,7 +1839,7 @@ body.studio-video-mode .studio-video-player > video{
       if (editor.tool === 'circle' && editor.cropRect?._tempCircle){
         const r = editor.cropRect;
         const cx = r.x + r.w/2, cy = r.y + r.h/2, rx = r.w/2, ry = r.h/2;
-        if (rx > 6 && ry > 6) editor.shapes.push({ type:'circle', cx, cy, rx, ry });
+        if (rx > 6 && ry > 6) editor.shapes.push({ type:'circle', color: editorColor(), cx, cy, rx, ry });
         editor.cropRect = null;
         editorRedraw();
       }
@@ -1778,7 +1847,7 @@ body.studio-video-mode .studio-video-player > video{
       if (editor.tool === 'arrow' && editor.cropRect?._tempArrow){
         const a = editor.cropRect;
         const dx = a.x2 - a.x1, dy = a.y2 - a.y1;
-        if (Math.hypot(dx,dy) > 15) editor.shapes.push({ type:'arrow', x1:a.x1, y1:a.y1, x2:a.x2, y2:a.y2 });
+        if (Math.hypot(dx,dy) > 15) editor.shapes.push({ type:'arrow', color: editorColor(), x1:a.x1, y1:a.y1, x2:a.x2, y2:a.y2 });
         editor.cropRect = null;
         editorRedraw();
       }
@@ -2030,6 +2099,9 @@ body.studio-video-mode .studio-video-player > video{
       if (els.videoStatusText) {
         els.videoStatusText.textContent = `Vidéo importée : ${file.name} · chargement...`;
       }
+
+      const currentName = document.getElementById('videoCurrentName');
+      if (currentName) currentName.textContent = `Vidéo en cours : ${file.name}`;
 
       if (els.videoPreview) {
         els.videoPreview.onloadedmetadata = () => {
@@ -2385,8 +2457,9 @@ body.studio-video-mode .studio-video-player > video{
               alt=""
               aria-hidden="true"
               loading="eager"
-              decoding="async">
-            
+              decoding="async"
+              onerror="this.style.display='none'">
+
             <p class="sheet-gn-title">GENDARMERIE NATIONALE</p>
 
           <header class="sheet-cover__header">
@@ -2460,9 +2533,23 @@ body.studio-video-mode .studio-video-player > video{
       }).join('');
     }
 
+    // Ajoute en bas de chaque page le bandeau : n° de procédure à gauche, « Page n / N » à droite.
+    // Une feuille séparée du document peut ainsi être rattachée à sa procédure.
+    function addRunningHeads(html, reference) {
+      const total = (html.match(/<article class="sheet-page/g) || []).length;
+      const left = (reference || '').trim() ? `Procédure n° ${escapeHtml(reference.trim())}` : '';
+      let n = 0;
+      return html.replace(/<article class="sheet-page[^"]*">/g, (tag) => {
+        n++;
+        return `${tag}
+            <div class="sheet-runhead" aria-hidden="true"><span>${left}</span><span>Page ${n} / ${total}</span></div>`;
+      });
+    }
+
     function buildFullDocumentHtml(photoSrcOverrides = null, mapSrcOverride = null) {
       const form = getFormData();
-      return buildCoverPageHtml(form, mapSrcOverride) + buildPhotoPagesHtml(photoSrcOverrides);
+      const html = buildCoverPageHtml(form, mapSrcOverride) + buildPhotoPagesHtml(photoSrcOverrides);
+      return addRunningHeads(html, form.reference);
     }
 
     function renderDocumentPreview() {
@@ -2507,13 +2594,16 @@ body.studio-video-mode .studio-video-player > video{
 
       const form = getFormData();
 
+      const fullHtml = buildFullDocumentHtml();
+      const totalPages = (fullHtml.match(/<article class="sheet-page/g) || []).length;
+
       if (isExportView) {
-        els.previewPages.innerHTML = buildFullDocumentHtml();
+        els.previewPages.innerHTML = fullHtml;
       } else {
-        els.previewPages.innerHTML = buildCoverPageHtml(form);
+        // Page de présentation seule, avec son bandeau « Page 1 / N » calculé sur le document complet
+        els.previewPages.innerHTML = fullHtml.slice(0, fullHtml.indexOf('</article>') + '</article>'.length);
       }
 
-      const totalPages = els.previewPages.querySelectorAll(".sheet-page").length;
       els.pageCounter.textContent = `${totalPages} page${totalPages > 1 ? "s" : ""}`;
     }
 
@@ -2566,6 +2656,27 @@ body{margin:0;padding:24px;background:#efefef;font-family:Marianne,Arial,sans-se
   user-select:none;
   z-index:2;
 }
+/* Bandeau de page (bas de page) : n° de procédure à gauche, « Page n / N » à droite */
+.sheet-runhead{
+  position:absolute;
+  bottom:16px;
+  left:48px;
+  right:48px;
+  display:flex;
+  justify-content:space-between;
+  align-items:baseline;
+  gap:1rem;
+  padding-top:4px;
+  border-top:1px solid #e3e3e3;
+  font-size:.78rem;
+  line-height:1.2;
+  color:#555;
+  pointer-events:none;
+  user-select:none;
+  z-index:2;
+}
+.sheet-runhead span:last-child{ white-space:nowrap; }
+.sheet-mi-logo{position:absolute;top:18px;left:18px;width:92px;height:auto;pointer-events:none;user-select:none;z-index:1}
 .sheet-meta{display:grid;grid-template-columns:220px 1fr;gap:.65rem 1rem;margin:1.5rem 0;font-size:1rem}.sheet-meta div:nth-child(odd){font-weight:700}
 .sheet-summary{border:1px solid #d6d6d6;border-radius:0;padding:1rem;white-space:pre-wrap;min-height:120px;background:#fcfcfd}
 .sheet-map-preview{position:relative;border:1px solid #d6d6d6;border-radius:0;overflow:hidden;background:#f2f2f2}.sheet-map-preview img{display:block;width:100%;height:auto;max-height:360px;object-fit:contain;background:#f2f2f2}
@@ -2642,6 +2753,8 @@ body{margin:0;padding:24px;background:#efefef;font-family:Marianne,Arial,sans-se
     box-shadow: none !important;
   }
 
+
+  .sheet-runhead{ bottom:6mm !important; left:15mm !important; right:15mm !important; }
     .sheet-page{
     width: 210mm !important;
     min-height: 297mm !important;
@@ -2911,6 +3024,52 @@ ${buildFullDocumentHtml(photoSrcOverrides, mapSrcOverride)}
   }
 
 els.resetBtn?.addEventListener('click', resetAll);
+
+    // Décharge la vidéo en cours (les clichés déjà envoyés dans la grille photo sont conservés)
+    // puis réaffiche l'import pour charger une nouvelle vidéo.
+    function unloadVideo() {
+      if (state.video.manualCaptures.length) {
+        const ok = confirm(`${state.video.manualCaptures.length} capture(s) n'ont pas été envoyées vers la grille photo. Les abandonner et importer une autre vidéo ?`);
+        if (!ok) return false;
+      }
+
+      if (els.videoPreview) {
+        els.videoPreview.pause();
+        els.videoPreview.removeAttribute('src');
+        els.videoPreview.load();
+      }
+      if (state.video.objectUrl) URL.revokeObjectURL(state.video.objectUrl);
+
+      state.video.manualCaptures.forEach(capture => {
+        if (capture.objectUrl) URL.revokeObjectURL(capture.objectUrl);
+        if (capture.thumbUrl) URL.revokeObjectURL(capture.thumbUrl);
+      });
+
+      state.video.file = null;
+      state.video.objectUrl = '';
+      state.video.duration = 0;
+      state.video.manualCaptures = [];
+
+      if (els.videoInput) els.videoInput.value = '';
+      if (els.videoWorkspace) els.videoWorkspace.hidden = true;
+      if (els.videoImportSection) els.videoImportSection.hidden = false;
+      if (els.videoStatusText) {
+        const n = state.photos.length;
+        els.videoStatusText.textContent = n
+          ? `Aucune vidéo chargée. ${n} cliché${n > 1 ? 's' : ''} déjà dans la grille photo.`
+          : 'Aucune vidéo importée.';
+      }
+      const currentName = document.getElementById('videoCurrentName');
+      if (currentName) currentName.textContent = '';
+
+      updateManualCaptureCount();
+      renderManualCaptureGrid();
+      return true;
+    }
+
+    document.getElementById('changeVideoBtn')?.addEventListener('click', () => {
+      if (unloadVideo()) els.videoInput?.click();
+    });
 
     /* EVENTS */
     els.photoInput.addEventListener('change', (e) => {
